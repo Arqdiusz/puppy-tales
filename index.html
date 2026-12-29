@@ -46,7 +46,6 @@ function resize(){W=cv.width=innerWidth;H=cv.height=innerHeight;Z=Math.max(1.2,M
 addEventListener('resize',resize);resize();
 function rng(s){return()=>{s|=0;s=s+0x6D2B79F5|0;let t=Math.imul(s^s>>>15,1|s);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
 const R=rng(7);
-const hash=(x,y)=>(((x*73856093)^(y*19349663))>>>0)%1000;
 const HT={tree:120,bush:38,bone:24,hut:96,mush:46,dog:58};
 const REACH={tree:1.1,bush:0.9,bone:0.5,pond:2.6,hut:1.2};
 const IM={};
@@ -91,14 +90,60 @@ for(let c=0;c<12;c++){const cx=3+R()*(N-6),cy=3+R()*(N-6),n=2+Math.floor(R()*3);
 for(let j=0;j<n;j++){const x=cx+(R()-.5)*3,y=cy+(R()-.5)*3;if(x>1&&y>1&&x<N-2&&y<N-2&&free(x,y,1.1))add('bush',x,y,{ready:true,t0:0,fl:R()<.5,sc:.85+R()*.3})}}
 scatter('bone',26,1.2);
 scatter('mush',7,2,()=>({tm:0,vx:0,vy:0,cd:0}));
-const tiles=[];
-for(let y=0;y<N;y++){tiles[y]=[];for(let x=0;x<N;x++){
-let sand=false;for(const p of ponds)if(Math.hypot(x-p[0],y-p[1])<3.6)sand=true;
-const h=hash(x,y);
-const gr=['#b9dd8f','#b2d889','#c2e298','#aed486'][h%4];
-const sa=['#f3e0b0','#efd9a6'][h%2];
-let f=null;if(!sand&&h%9===0)f={c:['#ff9eb5','#fff3a0','#ffffff'][h%3],ox:(h%7)-3,oy:(h%5)-2};
-tiles[y][x]={c:sand?sa:gr,f}}}
+function genTerrain(N,PPT,ponds,trees,seed){
+const S=N*PPT,buf=new Uint8ClampedArray(S*S*4);
+let rs=seed|0;const rnd=()=>{rs=rs+0x6D2B79F5|0;let t=Math.imul(rs^rs>>>15,1|rs);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
+const lat=(ix,iy,s)=>{let h=Math.imul(ix,374761393)+Math.imul(iy,668265263)+Math.imul(s,982451653)|0;h=Math.imul(h^(h>>>13),1274126177);return(((h^(h>>>16))>>>0)%10000)/10000};
+const vn=(x,y,s)=>{const ix=Math.floor(x),iy=Math.floor(y),fx=x-ix,fy=y-iy,u=fx*fx*(3-2*fx),v=fy*fy*(3-2*fy);return(lat(ix,iy,s)*(1-u)+lat(ix+1,iy,s)*u)*(1-v)+(lat(ix,iy+1,s)*(1-u)+lat(ix+1,iy+1,s)*u)*v};
+const hx=h=>[parseInt(h.slice(1,3),16),parseInt(h.slice(3,5),16),parseInt(h.slice(5,7),16)];
+const G=['#5f9a3a','#6aa640','#78b248','#86be52','#93c95c','#a2d567','#aee073'].map(hx);
+const SA=['#f8dfae','#f4d6a0','#fbe6b8'].map(hx),SP=hx('#f0c19c'),SW=hx('#fff6e0'),SE=hx('#e0a88a'),GE=hx('#668f3a');
+const dk=hx('#557f30'),md=hx('#6b9f3f'),lt=hx('#bfe688'),lt2=hx('#d2f0a4');
+const patches=[];
+for(let i=0;i<7;i++){let x,y;do{x=4+rnd()*(N-8);y=4+rnd()*(N-8)}while(Math.hypot(x-24,y-25)<6);patches.push([x,y,1.6+rnd()*1.8])}
+const sand=new Uint8Array(S*S),sh=new Uint8Array(S*S);
+for(const t of trees){const cu=(t.x+0.5)*PPT,cv=(t.y+0.5)*PPT,r=1.15*PPT*(t.sc||1);
+for(let v=Math.max(0,Math.floor(cv-r));v<Math.min(S,cv+r);v++)for(let u=Math.max(0,Math.floor(cu-r));u<Math.min(S,cu+r);u++){
+const d=Math.hypot(u-cu,v-cv)/r;let l=0;if(d<0.62)l=2;else if(d<1)l=rnd()<(1-d)*2.2?2:(rnd()<0.6?1:0);
+if(l>sh[v*S+u])sh[v*S+u]=l}}
+for(let v=0;v<S;v++)for(let u=0;u<S;u++){
+const wx=u/PPT-0.5,wy=v/PPT-0.5;let val=-9;
+for(const p of ponds)val=Math.max(val,1-Math.hypot(wx-p[0],wy-p[1])/4.3);
+for(const p of patches)val=Math.max(val,1-Math.hypot(wx-p[0],wy-p[1])/p[2]);
+val+=(0.65*vn(u/10,v/10,1)+0.35*vn(u/4,v/4,2)-0.5)*0.8;
+sand[v*S+u]=val>0?1:0}
+const set=(u,v,c)=>{if(u<0||v<0||u>=S||v>=S)return;const k=(v*S+u)*4;buf[k]=c[0];buf[k+1]=c[1];buf[k+2]=c[2];buf[k+3]=255};
+const isSand=(u,v)=>u>=0&&v>=0&&u<S&&v<S&&sand[v*S+u]===1;
+for(let v=0;v<S;v++)for(let u=0;u<S;u++){
+const k=v*S+u;
+if(sand[k]){
+const edge=!isSand(u+1,v)||!isSand(u-1,v)||!isSand(u,v+1)||!isSand(u,v-1);
+if(edge){set(u,v,SE);continue}
+const w=Math.floor(((u+v)*0.5+2.4*Math.sin(v*0.42+u*0.07))/3);
+let c=(w%2===0)?SP:SA[(u*7+v*13)%3];
+if(w%2===0&&rnd()<0.25)c=SA[0];
+if(rnd()<0.012)c=SW;
+set(u,v,c)}
+else{
+const near=isSand(u+1,v)||isSand(u-1,v)||isSand(u,v+1)||isSand(u,v-1);
+if(near){set(u,v,GE);continue}
+const n=0.6*vn(u/14,v/14,3)+0.4*vn(u/5,v/5,4);
+let i=Math.floor((n+(rnd()-0.5)*0.28-0.25)/0.1)+2-sh[k];
+set(u,v,G[Math.max(0,Math.min(6,i))])}}
+const area=S*S;
+for(let i=0;i<area/200;i++){const u=Math.floor(rnd()*S),v=Math.floor(rnd()*S);
+if(isSand(u,v)||isSand(u,v-2)||isSand(u+2,v))continue;
+const lean=rnd()<0.5?-1:1,h=2+Math.floor(rnd()*3);
+set(u,v,dk);set(u,v-1,md);set(u+lean,v-2,lt);if(h>=4)set(u+lean,v-3,lt2)}
+for(let i=0;i<area/450;i++){const u=Math.floor(rnd()*S),v=Math.floor(rnd()*S);if(isSand(u,v)||isSand(u+1,v))continue;set(u,v,md);set(u+1,v,md)}
+for(let i=0;i<area/700;i++){const u=Math.floor(rnd()*S),v=Math.floor(rnd()*S);if(isSand(u,v)||isSand(u+1,v))continue;set(u,v,lt);set(u+1,v,lt)}
+const fc=['#ffffff','#fff3a0','#ffb3c8'].map(hx),fo=hx('#f4a22d');
+for(let i=0;i<area/5000;i++){const u=2+Math.floor(rnd()*(S-4)),v=2+Math.floor(rnd()*(S-4));
+let ok=true;for(let a=-2;a<=2;a++)for(let b=-2;b<=2;b++)if(isSand(u+a,v+b))ok=false;if(!ok)continue;
+const c=fc[Math.floor(rnd()*3)];set(u,v-1,c);set(u-1,v,c);set(u+1,v,c);set(u,v+1,c);set(u,v,fo)}
+return buf}
+let TER=null;
+function buildTerrain(){const PPT=16,S=N*PPT;const buf=genTerrain(N,PPT,ponds,objs.filter(o=>o.t==='tree'),99);const c=document.createElement('canvas');c.width=c.height=S;c.getContext('2d').putImageData(new ImageData(buf,S,S),0,0);TER=c}
 const dog={x:24,y:25,tx:null,ty:null,act:null,down:true,left:true,anim:0,moving:false,sleep:false};
 const st={food:80,water:80,energy:90};
 const inv={bone:0,berry:0,wood:0};let xp=0;
@@ -176,19 +221,14 @@ $('bDrink').classList.toggle('pulse',st.water<25);
 $('bSleep').classList.toggle('pulse',st.energy<25)}
 function draw(){
 ctx.fillStyle='#dff3e3';ctx.fillRect(0,0,W,H);
-const hw=TW/2*Z+1,hh=TH/2*Z+1;
-for(let y=0;y<N;y++)for(let x=0;x<N;x++){
-const p=scr(x,y);if(p.x<-hw||p.x>W+hw||p.y<-hh||p.y>H+hh)continue;
-const t=tiles[y][x];ctx.fillStyle=t.c;
-ctx.beginPath();ctx.moveTo(p.x,p.y-hh);ctx.lineTo(p.x+hw,p.y);ctx.lineTo(p.x,p.y+hh);ctx.lineTo(p.x-hw,p.y);ctx.closePath();ctx.fill();
-if(t.f){ctx.fillStyle=t.f.c;const s=Math.max(2,Math.round(2*Z));ctx.fillRect(p.x+t.f.ox*Z*2,p.y+t.f.oy*Z*2,s,s)}}
+if(TER){const o=scr(-0.5,-0.5);ctx.save();ctx.setTransform(2*Z,Z,-2*Z,Z,o.x,o.y);ctx.imageSmoothingEnabled=false;ctx.drawImage(TER,0,0);ctx.restore()}
 for(const o of objs)if(o.t==='pond'&&IM.woda){const p=scr(o.x,o.y),b=IM.woda.bb;spr(IM.woda,p.x,p.y,190*b.h/b.w,{center:true})}
 const list=objs.filter(o=>o.t!=='pond').concat([{t:'dog',x:dog.x,y:dog.y}]);
 list.sort((a,b)=>(a.x+a.y)-(b.x+b.y));
 const now=performance.now()/1000;
 for(const o of list){
 const p=scr(o.x,o.y);if(p.x<-200||p.x>W+200||p.y<-200||p.y>H+250)continue;
-if(o.t==='tree'){shadow(p.x,p.y,26);spr(IM.drzewo,p.x,p.y+6*Z,HT.tree*(o.sc||1),{flip:o.fl})}
+if(o.t==='tree'){spr(IM.drzewo,p.x,p.y+6*Z,HT.tree*(o.sc||1),{flip:o.fl})}
 else if(o.t==='bush'){shadow(p.x,p.y,16);spr(IM.krzak_jagody,p.x,p.y+4*Z,HT.bush*(o.sc||1),{alpha:o.ready?1:.65,flip:o.fl})}
 else if(o.t==='bone'){spr(IM.kosc,p.x,p.y+4*Z,HT.bone)}
 else if(o.t==='hut'){shadow(p.x,p.y+4*Z,34);spr(IM.buda,p.x,p.y+14*Z,HT.hut)}
@@ -207,7 +247,7 @@ else spr(IM.piesek_tyl,p.x,p.y+4*Z,HT.dog,{flip:dog.left})}}}}
 let last=performance.now();
 function loop(t){const dt=Math.min(0.05,(t-last)/1000);last=t;update(dt);draw();requestAnimationFrame(loop)}
 ctx.font='30px system-ui';ctx.fillText('Ładowanie…',20,50);
-Promise.all(['piesek','piesek_tyl','piesek_chod_se','piesek_chod_ne','buda','drzewo','krzak_jagody','kosc','woda','grzyb_wrog'].map(load)).then(()=>{updInv();requestAnimationFrame(loop)});
+Promise.all(['piesek','piesek_tyl','piesek_chod_se','piesek_chod_ne','buda','drzewo','krzak_jagody','kosc','woda','grzyb_wrog'].map(load)).then(()=>{buildTerrain();updInv();requestAnimationFrame(loop)});
 })();
 </script>
 </body>
