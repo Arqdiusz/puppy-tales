@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>Puppy Tales</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#dff3e3;font-family:system-ui,sans-serif;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+canvas{display:block;width:100%;height:100%;image-rendering:pixelated}
+#hud{position:fixed;left:10px;top:10px;display:flex;flex-direction:column;gap:8px}
+.bar{width:210px;height:30px;background:#fff9;border:4px solid #7a4b45;border-radius:18px;position:relative;overflow:hidden}
+.bar i{position:absolute;left:0;top:0;bottom:0;width:100%}
+.bar b{position:absolute;left:8px;top:0;line-height:30px;font-size:20px}
+#inv{position:fixed;right:10px;top:10px;background:#fff9;border:4px solid #7a4b45;border-radius:18px;padding:6px 14px;font-size:26px;display:flex;gap:14px}
+#btns{position:fixed;left:0;right:0;bottom:10px;display:flex;justify-content:center;gap:12px}
+#btns button{min-width:104px;height:96px;font-size:42px;border:5px solid #7a4b45;border-radius:26px;background:#ffe9a8;color:#5a3a35;font-weight:700;cursor:pointer;line-height:1}
+#btns button small{display:block;font-size:17px;margin-top:4px}
+#btns button:active{transform:scale(.94)}
+.pulse{animation:p .7s infinite alternate;background:#ffb4a8 !important}
+@keyframes p{to{transform:scale(1.1)}}
+#toast{position:fixed;top:18%;left:50%;transform:translateX(-50%);background:#fffc;border:4px solid #7a4b45;border-radius:20px;padding:8px 22px;font-size:34px;opacity:0;transition:opacity .3s;pointer-events:none}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hud">
+<div class="bar"><i id="f1" style="background:#f4a261"></i><b>🍖</b></div>
+<div class="bar"><i id="f2" style="background:#6ec6e6"></i><b>💧</b></div>
+<div class="bar"><i id="f3" style="background:#ffd23f"></i><b>⚡</b></div>
+</div>
+<div id="inv"><span id="iL">⭐1</span><span id="iB">🦴0</span><span id="iJ">🍒0</span><span id="iW">🪵0</span></div>
+<div id="toast"></div>
+<div id="btns">
+<button id="bEat">🍖<small>Jedz</small></button>
+<button id="bDrink">💧<small>Pij</small></button>
+<button id="bSleep">😴<small>Śpij</small></button>
+<button id="bBuild">🔨<small>Buduj</small></button>
+</div>
+<script>
+(()=>{
+const TW=64,TH=32,N=48;
+const cv=document.getElementById('c'),ctx=cv.getContext('2d');
+const $=id=>document.getElementById(id);
+let W,H,Z=1.5;
+function resize(){W=cv.width=innerWidth;H=cv.height=innerHeight;Z=Math.max(1.2,Math.min(2.2,Math.min(W,H)/420));ctx.imageSmoothingEnabled=false}
+addEventListener('resize',resize);resize();
+function rng(s){return()=>{s|=0;s=s+0x6D2B79F5|0;let t=Math.imul(s^s>>>15,1|s);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+const R=rng(7);
+const hash=(x,y)=>(((x*73856093)^(y*19349663))>>>0)%1000;
+const HT={tree:120,bush:38,bone:24,hut:96,mush:46,dog:58};
+const REACH={tree:1.1,bush:0.9,bone:0.5,pond:2.6,hut:1.2};
+const IM={};
+function clean(im){
+const c=document.createElement('canvas');c.width=im.width;c.height=im.height;
+const g=c.getContext('2d');g.drawImage(im,0,0);
+const w=c.width,h=c.height,d=g.getImageData(0,0,w,h),p=d.data;
+const white=i=>p[i+3]>0&&p[i]>238&&p[i+1]>238&&p[i+2]>238;
+if(white(0)){
+const seen=new Uint8Array(w*h),st=[];
+const push=(x,y)=>{if(x<0||y<0||x>=w||y>=h)return;const k=y*w+x;if(seen[k]||!white(k*4))return;seen[k]=1;st.push(k)};
+for(let x=0;x<w;x++){push(x,0);push(x,h-1)}
+for(let y=0;y<h;y++){push(0,y);push(w-1,y)}
+while(st.length){const k=st.pop(),x=k%w,y=(k-x)/w;p[k*4+3]=0;push(x+1,y);push(x-1,y);push(x,y+1);push(x,y-1)}
+}
+let x0=w,y0=h,x1=0,y1=0;
+for(let y=0;y<h;y++)for(let x=0;x<w;x++)if(p[(y*w+x)*4+3]>20){if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y}
+g.putImageData(d,0,0);
+c.bb={x:x0,y:y0,w:x1-x0+1,h:y1-y0+1};
+return c}
+function load(n){return new Promise(r=>{const im=new Image();im.onload=()=>{IM[n]=clean(im);r()};im.onerror=()=>r();im.src='assets/'+n+'.png'})}
+function spr(im,x,y,th,o={}){
+if(!im)return;const b=im.bb;let sx=b.x,sw=b.w;
+if(o.frames){const fw=im.width/o.frames;sx=fw*o.frame;sw=fw}
+const s=th*Z/b.h,dw=sw*s,dh=b.h*s;
+ctx.save();ctx.translate(x,y);if(o.flip)ctx.scale(-1,1);
+if(o.alpha!=null)ctx.globalAlpha=o.alpha;
+ctx.drawImage(im,sx,b.y,sw,b.h,-dw/2,o.center?-dh/2:-dh,dw,dh);ctx.restore()}
+function shadow(x,y,rw){ctx.fillStyle='rgba(60,90,40,.2)';ctx.beginPath();ctx.ellipse(x,y,rw*Z,rw*Z*.4,0,0,7);ctx.fill()}
+const objs=[];
+const add=(t,x,y,o)=>{const ob=Object.assign({t,x,y},o||{});objs.push(ob);return ob};
+const ponds=[[31,17],[15,31],[34,34]];
+add('hut',26,23);
+ponds.forEach(p=>add('pond',p[0],p[1]));
+function free(x,y,m){for(const o of objs)if(Math.hypot(o.x-x,o.y-y)<(o.t==='pond'?4.5:m))return false;return Math.hypot(x-24,y-25)>2.4}
+function scatter(t,n,m,o){let k=0,g=0;while(k<n&&g++<5000){const x=2+R()*(N-5),y=2+R()*(N-5);if(free(x,y,m)){add(t,x,y,typeof o==='function'?o():o);k++}}}
+scatter('tree',130,1.6,()=>({cd:0}));
+scatter('bush',34,1.4,()=>({ready:true,t0:0}));
+scatter('bone',26,1.2);
+scatter('mush',9,2,()=>({tm:0,vx:0,vy:0,cd:0}));
+const tiles=[];
+for(let y=0;y<N;y++){tiles[y]=[];for(let x=0;x<N;x++){
+let sand=false;for(const p of ponds)if(Math.hypot(x-p[0],y-p[1])<3.6)sand=true;
+const h=hash(x,y);
+const gr=['#b9dd8f','#b2d889','#c2e298','#aed486'][h%4];
+const sa=['#f3e0b0','#efd9a6'][h%2];
+let f=null;if(!sand&&h%9===0)f={c:['#ff9eb5','#fff3a0','#ffffff'][h%3],ox:(h%7)-3,oy:(h%5)-2};
+tiles[y][x]={c:sand?sa:gr,f}}}
+const dog={x:24,y:25,tx:null,ty:null,act:null,down:true,left:true,anim:0,moving:false,sleep:false};
+const st={food:80,water:80,energy:90};
+const inv={bone:0,berry:0,wood:0};let xp=0;
+const lvl=()=>1+Math.floor(xp/8);
+const cam={x:0,y:0};
+function iso(x,y){return[(x-y)*TW/2,(x+y)*TH/2]}
+{const i=iso(dog.x,dog.y);cam.x=i[0];cam.y=i[1]}
+function scr(x,y){const i=iso(x,y);return{x:(i[0]-cam.x)*Z+W/2,y:(i[1]-cam.y)*Z+H/2}}
+let tt;function toast(m){const e=$('toast');e.textContent=m;e.style.opacity=1;clearTimeout(tt);tt=setTimeout(()=>e.style.opacity=0,1700)}
+function gain(n){const l=lvl();xp+=n;if(lvl()>l)toast('⭐ Poziom '+lvl()+'!')}
+function updInv(){$('iL').textContent='⭐'+lvl();$('iB').textContent='🦴'+inv.bone;$('iJ').textContent='🍒'+inv.berry;$('iW').textContent='🪵'+inv.wood}
+function go(o){if(!o){toast('?');return}dog.act=o;dog.tx=o.x;dog.ty=o.y;dog.sleep=false}
+function nearest(f){let b=null,bd=1e9;for(const o of objs){if(!f(o))continue;const d=Math.hypot(o.x-dog.x,o.y-dog.y);if(d<bd){bd=d;b=o}}return b}
+function perform(o){
+const now=performance.now()/1000;
+if(o.t==='tree'){if(now<o.cd){toast('🌳 …');dog.act=null;dog.tx=null;return}o.cd=now+5;inv.wood++;gain(1);toast('🪵 +1')}
+else if(o.t==='bush'){if(!o.ready){toast('🍒 …');dog.act=null;dog.tx=null;return}o.ready=false;o.t0=now;inv.berry++;gain(1);toast('🍒 +1')}
+else if(o.t==='bone'){objs.splice(objs.indexOf(o),1);inv.bone++;gain(1);toast('🦴 +1')}
+else if(o.t==='pond'){st.water=Math.min(100,st.water+55);gain(1);toast('💧')}
+else if(o.t==='hut'){dog.sleep=true;toast('😴')}
+dog.act=null;dog.tx=null;updInv()}
+$('bEat').onclick=()=>{
+if(inv.bone>0||inv.berry>0){if(inv.bone>0){inv.bone--;st.food=Math.min(100,st.food+40)}else{inv.berry--;st.food=Math.min(100,st.food+25)}gain(1);toast('😋');updInv();return}
+go(nearest(o=>o.t==='bone'||(o.t==='bush'&&o.ready)))};
+$('bDrink').onclick=()=>go(nearest(o=>o.t==='pond'));
+$('bSleep').onclick=()=>go(nearest(o=>o.t==='hut'));
+$('bBuild').onclick=()=>{if(inv.wood<5){toast('🪵 ×5');return}inv.wood-=5;add('hut',Math.min(N-2,dog.x+1.6),Math.min(N-2,dog.y+1.6));gain(3);toast('🏠 +3⭐');updInv()};
+cv.addEventListener('pointerdown',e=>{
+const px=e.clientX,py=e.clientY;
+dog.sleep=false;
+let best=null,bd=-1;
+for(const o of objs){
+if(o.t==='mush')continue;
+const p=scr(o.x,o.y);let hit=false;
+if(o.t==='pond')hit=Math.abs(px-p.x)<95*Z&&Math.abs(py-p.y)<48*Z;
+else{const hh=HT[o.t];hit=Math.abs(px-p.x)<Math.max(26,hh*0.4)*Z&&py>p.y-hh*Z&&py<p.y+12*Z}
+if(hit&&o.x+o.y>bd){bd=o.x+o.y;best=o}}
+if(best){go(best);return}
+const ix=(px-W/2)/Z+cam.x,iy=(py-H/2)/Z+cam.y;
+const wx=(iy/(TH/2)+ix/(TW/2))/2,wy=(iy/(TH/2)-ix/(TW/2))/2;
+dog.act=null;dog.tx=Math.max(0,Math.min(N-1,wx));dog.ty=Math.max(0,Math.min(N-1,wy))});
+function update(dt){
+const now=performance.now()/1000;
+if(dog.sleep){st.energy=Math.min(100,st.energy+dt*25);if(st.energy>=100){dog.sleep=false;toast('☀️')}}
+else{st.food=Math.max(0,st.food-dt*0.5);st.water=Math.max(0,st.water-dt*0.7);st.energy=Math.max(0,st.energy-dt*(dog.moving?0.6:0.2))}
+dog.moving=false;
+if(!dog.sleep&&dog.tx!=null){
+const dx=dog.tx-dog.x,dy=dog.ty-dog.y,d=Math.hypot(dx,dy);
+const reach=dog.act?REACH[dog.act.t]:0.1;
+if(d<=reach){if(dog.act)perform(dog.act);else dog.tx=null}
+else{
+const low=Math.min(st.food,st.water,st.energy)<=0;
+const sp=(low?1.8:3.6)*dt,k=Math.min(1,sp/d);
+dog.x+=dx*k;dog.y+=dy*k;dog.moving=true;
+const sdx=dx-dy,sdy=dx+dy;
+if(Math.abs(sdx)>0.05)dog.left=sdx<0;
+if(Math.abs(sdy)>0.05)dog.down=sdy>0;
+dog.anim+=dt}}
+dog.x=Math.max(0,Math.min(N-1,dog.x));dog.y=Math.max(0,Math.min(N-1,dog.y));
+for(const o of objs){
+if(o.t==='bush'&&!o.ready&&now-o.t0>25)o.ready=true;
+if(o.t==='mush'){
+o.tm-=dt;if(o.tm<=0){o.tm=1+R()*2;o.vx=(R()-.5)*1.2;o.vy=(R()-.5)*1.2}
+o.x=Math.max(1,Math.min(N-2,o.x+o.vx*dt));o.y=Math.max(1,Math.min(N-2,o.y+o.vy*dt));
+const d=Math.hypot(o.x-dog.x,o.y-dog.y);
+if(d<0.8&&now>o.cd&&!dog.sleep){o.cd=now+1.5;const ux=(dog.x-o.x)/(d||1),uy=(dog.y-o.y)/(d||1);dog.x=Math.max(0,Math.min(N-1,dog.x+ux*1.6));dog.y=Math.max(0,Math.min(N-1,dog.y+uy*1.6));toast('🍄 Hop!')}}}
+const i=iso(dog.x,dog.y);cam.x+=(i[0]-cam.x)*Math.min(1,dt*6);cam.y+=(i[1]-cam.y)*Math.min(1,dt*6);
+$('f1').style.width=st.food+'%';$('f2').style.width=st.water+'%';$('f3').style.width=st.energy+'%';
+$('bEat').classList.toggle('pulse',st.food<25);
+$('bDrink').classList.toggle('pulse',st.water<25);
+$('bSleep').classList.toggle('pulse',st.energy<25)}
+function draw(){
+ctx.fillStyle='#dff3e3';ctx.fillRect(0,0,W,H);
+const hw=TW/2*Z+1,hh=TH/2*Z+1;
+for(let y=0;y<N;y++)for(let x=0;x<N;x++){
+const p=scr(x,y);if(p.x<-hw||p.x>W+hw||p.y<-hh||p.y>H+hh)continue;
+const t=tiles[y][x];ctx.fillStyle=t.c;
+ctx.beginPath();ctx.moveTo(p.x,p.y-hh);ctx.lineTo(p.x+hw,p.y);ctx.lineTo(p.x,p.y+hh);ctx.lineTo(p.x-hw,p.y);ctx.closePath();ctx.fill();
+if(t.f){ctx.fillStyle=t.f.c;const s=Math.max(2,Math.round(2*Z));ctx.fillRect(p.x+t.f.ox*Z*2,p.y+t.f.oy*Z*2,s,s)}}
+for(const o of objs)if(o.t==='pond'&&IM.woda){const p=scr(o.x,o.y),b=IM.woda.bb;spr(IM.woda,p.x,p.y,190*b.h/b.w,{center:true})}
+const list=objs.filter(o=>o.t!=='pond').concat([{t:'dog',x:dog.x,y:dog.y}]);
+list.sort((a,b)=>(a.x+a.y)-(b.x+b.y));
+const now=performance.now()/1000;
+for(const o of list){
+const p=scr(o.x,o.y);if(p.x<-200||p.x>W+200||p.y<-200||p.y>H+250)continue;
+if(o.t==='tree'){shadow(p.x,p.y,26);spr(IM.drzewo,p.x,p.y+6*Z,HT.tree)}
+else if(o.t==='bush'){shadow(p.x,p.y,16);spr(IM.krzak_jagody,p.x,p.y+4*Z,HT.bush,{alpha:o.ready?1:.65})}
+else if(o.t==='bone'){spr(IM.kosc,p.x,p.y+4*Z,HT.bone)}
+else if(o.t==='hut'){shadow(p.x,p.y+4*Z,34);spr(IM.buda,p.x,p.y+14*Z,HT.hut)}
+else if(o.t==='mush'){const b=Math.abs(Math.sin(now*4+o.x))*4;shadow(p.x,p.y,12);spr(IM.grzyb_wrog,p.x,p.y+4*Z-b*Z,HT.mush)}
+else if(o.t==='dog'){
+if(dog.sleep){ctx.font=(34*Z)+'px system-ui';ctx.textAlign='center';ctx.fillText('💤',p.x,p.y-24*Z+Math.sin(now*3)*4)}
+else{
+shadow(p.x,p.y+2*Z,16);
+if(dog.moving){const f=Math.floor(dog.anim*8)%4;
+if(dog.down)spr(IM.piesek_chod_se,p.x,p.y+4*Z,HT.dog,{frames:4,frame:f,flip:!dog.left});
+else spr(IM.piesek_chod_ne,p.x,p.y+4*Z,HT.dog,{frames:4,frame:f,flip:dog.left})}
+else{
+if(dog.down)spr(IM.piesek,p.x,p.y+4*Z,HT.dog,{flip:!dog.left});
+else spr(IM.piesek_tyl,p.x,p.y+4*Z,HT.dog,{flip:dog.left})}}}}
+}
+let last=performance.now();
+function loop(t){const dt=Math.min(0.05,(t-last)/1000);last=t;update(dt);draw();requestAnimationFrame(loop)}
+ctx.font='30px system-ui';ctx.fillText('Ładowanie…',20,50);
+Promise.all(['piesek','piesek_tyl','piesek_chod_se','piesek_chod_ne','buda','drzewo','krzak_jagody','kosc','woda','grzyb_wrog'].map(load)).then(()=>{updInv();requestAnimationFrame(loop)});
+})();
+</script>
+</body>
+</html>
