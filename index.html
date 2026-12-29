@@ -83,10 +83,14 @@ add('hut',26,23);
 ponds.forEach(p=>add('pond',p[0],p[1]));
 function free(x,y,m){for(const o of objs)if(Math.hypot(o.x-x,o.y-y)<(o.t==='pond'?4.5:m))return false;return Math.hypot(x-24,y-25)>2.4}
 function scatter(t,n,m,o){let k=0,g=0;while(k<n&&g++<5000){const x=2+R()*(N-5),y=2+R()*(N-5);if(free(x,y,m)){add(t,x,y,typeof o==='function'?o():o);k++}}}
-scatter('tree',130,1.6,()=>({cd:0}));
-scatter('bush',34,1.4,()=>({ready:true,t0:0}));
+const forests=[];
+while(forests.length<9){const fx=4+R()*(N-8),fy=4+R()*(N-8);if(Math.hypot(fx-24,fy-25)>9)forests.push([fx,fy,3+R()*3])}
+const dens=(x,y)=>{let d=0;for(const f of forests)d=Math.max(d,Math.exp(-((x-f[0])**2+(y-f[1])**2)/(2*f[2]*f[2])));return d};
+{let k=0,g=0;while(k<170&&g++<30000){const x=2+R()*(N-5),y=2+R()*(N-5);if(R()<0.03+0.97*Math.pow(dens(x,y),1.3)&&free(x,y,1.3)){add('tree',x,y,{cd:0,fl:R()<.5,sc:.85+R()*.3});k++}}}
+for(let c=0;c<12;c++){const cx=3+R()*(N-6),cy=3+R()*(N-6),n=2+Math.floor(R()*3);
+for(let j=0;j<n;j++){const x=cx+(R()-.5)*3,y=cy+(R()-.5)*3;if(x>1&&y>1&&x<N-2&&y<N-2&&free(x,y,1.1))add('bush',x,y,{ready:true,t0:0,fl:R()<.5,sc:.85+R()*.3})}}
 scatter('bone',26,1.2);
-scatter('mush',9,2,()=>({tm:0,vx:0,vy:0,cd:0}));
+scatter('mush',7,2,()=>({tm:0,vx:0,vy:0,cd:0}));
 const tiles=[];
 for(let y=0;y<N;y++){tiles[y]=[];for(let x=0;x<N;x++){
 let sand=false;for(const p of ponds)if(Math.hypot(x-p[0],y-p[1])<3.6)sand=true;
@@ -121,7 +125,11 @@ if(inv.bone>0||inv.berry>0){if(inv.bone>0){inv.bone--;st.food=Math.min(100,st.fo
 go(nearest(o=>o.t==='bone'||(o.t==='bush'&&o.ready)))};
 $('bDrink').onclick=()=>go(nearest(o=>o.t==='pond'));
 $('bSleep').onclick=()=>go(nearest(o=>o.t==='hut'));
-$('bBuild').onclick=()=>{if(inv.wood<5){toast('🪵 ×5');return}inv.wood-=5;add('hut',Math.min(N-2,dog.x+1.6),Math.min(N-2,dog.y+1.6));gain(3);toast('🏠 +3⭐');updInv()};
+$('bBuild').onclick=()=>{
+if(inv.wood<5){toast('🪵 ×5');return}
+const x=Math.round(Math.min(N-2,dog.x+2)),y=Math.round(Math.min(N-2,dog.y+2));
+if(objs.some(o=>(o.t==='hut'&&Math.hypot(o.x-x,o.y-y)<5)||(o.t==='pond'&&Math.hypot(o.x-x,o.y-y)<4)||(o.t==='tree'&&Math.hypot(o.x-x,o.y-y)<1.4))){toast('🏠 ✖ Za ciasno!');return}
+inv.wood-=5;add('hut',x,y);gain(3);toast('🏠 +3⭐');updInv()};
 cv.addEventListener('pointerdown',e=>{
 const px=e.clientX,py=e.clientY;
 dog.sleep=false;
@@ -160,7 +168,7 @@ if(o.t==='mush'){
 o.tm-=dt;if(o.tm<=0){o.tm=1+R()*2;o.vx=(R()-.5)*1.2;o.vy=(R()-.5)*1.2}
 o.x=Math.max(1,Math.min(N-2,o.x+o.vx*dt));o.y=Math.max(1,Math.min(N-2,o.y+o.vy*dt));
 const d=Math.hypot(o.x-dog.x,o.y-dog.y);
-if(d<0.8&&now>o.cd&&!dog.sleep){o.cd=now+1.5;const ux=(dog.x-o.x)/(d||1),uy=(dog.y-o.y)/(d||1);dog.x=Math.max(0,Math.min(N-1,dog.x+ux*1.6));dog.y=Math.max(0,Math.min(N-1,dog.y+uy*1.6));toast('🍄 Hop!')}}}
+if(d<0.6&&now>o.cd&&!dog.sleep){o.cd=now+4;const ux=(dog.x-o.x)/(d||1),uy=(dog.y-o.y)/(d||1);dog.x=Math.max(0,Math.min(N-1,dog.x+ux*0.9));dog.y=Math.max(0,Math.min(N-1,dog.y+uy*0.9));toast('🍄 Hop!')}}}
 const i=iso(dog.x,dog.y);cam.x+=(i[0]-cam.x)*Math.min(1,dt*6);cam.y+=(i[1]-cam.y)*Math.min(1,dt*6);
 $('f1').style.width=st.food+'%';$('f2').style.width=st.water+'%';$('f3').style.width=st.energy+'%';
 $('bEat').classList.toggle('pulse',st.food<25);
@@ -180,8 +188,8 @@ list.sort((a,b)=>(a.x+a.y)-(b.x+b.y));
 const now=performance.now()/1000;
 for(const o of list){
 const p=scr(o.x,o.y);if(p.x<-200||p.x>W+200||p.y<-200||p.y>H+250)continue;
-if(o.t==='tree'){shadow(p.x,p.y,26);spr(IM.drzewo,p.x,p.y+6*Z,HT.tree)}
-else if(o.t==='bush'){shadow(p.x,p.y,16);spr(IM.krzak_jagody,p.x,p.y+4*Z,HT.bush,{alpha:o.ready?1:.65})}
+if(o.t==='tree'){shadow(p.x,p.y,26);spr(IM.drzewo,p.x,p.y+6*Z,HT.tree*(o.sc||1),{flip:o.fl})}
+else if(o.t==='bush'){shadow(p.x,p.y,16);spr(IM.krzak_jagody,p.x,p.y+4*Z,HT.bush*(o.sc||1),{alpha:o.ready?1:.65,flip:o.fl})}
 else if(o.t==='bone'){spr(IM.kosc,p.x,p.y+4*Z,HT.bone)}
 else if(o.t==='hut'){shadow(p.x,p.y+4*Z,34);spr(IM.buda,p.x,p.y+14*Z,HT.hut)}
 else if(o.t==='mush'){const b=Math.abs(Math.sin(now*4+o.x))*4;shadow(p.x,p.y,12);spr(IM.grzyb_wrog,p.x,p.y+4*Z-b*Z,HT.mush)}
